@@ -7,20 +7,15 @@ function fmt(d){const x=new Date(d+"T12:00:00");return {long:`${DAYS[x.getDay()]
 
 let DINNERS=[], cur=null, seat=null, selfieBlob=null;
 
-function split(d){
-  const lm=Math.max(0,d.seats_m-d.taken_m), lf=Math.max(0,d.seats_f-d.taken_f);
-  return `<div class="split"><div class="m"><b>GUYS</b><span>${lm} <small>of ${d.seats_m} left</small></span></div><div class="f"><b>GIRLS</b><span>${lf} <small>of ${d.seats_f} left</small></span></div></div>`;
-}
 function renderList(){
   const list=$("list");
   if(!DINNERS.length){list.innerHTML=`<p class="hint" style="grid-column:1/-1">The next tables are being set. Check back soon.</p>`;return}
-  list.innerHTML=DINNERS.map(d=>{const f=fmt(d.dinner_date);const full=d.taken_m>=d.seats_m&&d.taken_f>=d.seats_f;return `<button class="card${full?" full":""}" type="button" data-id="${d.id}">
+  list.innerHTML=DINNERS.map(d=>{const f=fmt(d.dinner_date);return `<button class="card" type="button" data-id="${d.id}">
     <img src="${esc(d.image_url)}" alt="" loading="lazy">
     <div class="body">
       <div class="top"><div><div class="eyebrow">${esc(d.neighborhood)}</div><h3>${esc(d.title)}</h3></div><div class="date">${f.dd}${d.candles?`<small>candles ${esc(d.candles)}</small>`:""}</div></div>
       <div class="meta">Doors ${esc(d.doors)}${d.ages?` · Ages ${esc(d.ages)}`:""} · ₪${d.price} a seat</div>
-      ${split(d)}
-      <span class="cta">${full?"Join the waitlist":"Request a seat"}</span>
+      <span class="cta">Request a seat</span>
     </div></button>`}).join("");
 }
 async function load(){
@@ -52,11 +47,10 @@ function openEvent(id){
   renderTickets();show("event");
 }
 function renderTickets(){
-  const lm=Math.max(0,cur.seats_m-cur.taken_m), lf=Math.max(0,cur.seats_f-cur.taken_f);
-  const t=(g,label,left,total)=>`<button class="ticket ${g==="f"?"f":""}" type="button" data-g="${g}" aria-pressed="${seat===g}">
-    <span class="ic">${g==="m"?"M":"F"}</span><span class="t"><b>${label}</b><small>${left?`${left} of ${total} left · dinner, wine, the works`:"Full right now · apply for the waitlist"}</small></span><span class="p">₪${cur.price}</span></button>`;
-  $("tickets").innerHTML=t("m","Guy's seat",lm,cur.seats_m)+t("f","Girl's seat",lf,cur.seats_f);
-  const b=$("toApply");b.disabled=!seat;b.textContent=seat?"Continue to application →":"Select a seat to apply";
+  const t=(g,label)=>`<button class="ticket ${g==="f"?"f":""}" type="button" data-g="${g}" aria-pressed="${seat===g}">
+    <span class="ic">${g==="m"?"M":"F"}</span><span class="t"><b>${label}</b><small>Dinner, wine and the whole night</small></span><span class="p">₪${cur.price}</span></button>`;
+  $("tickets").innerHTML=t("m","Guy's seat")+t("f","Girl's seat");
+  const b=$("toApply");b.disabled=!seat;b.textContent=seat?"Request a seat →":"Choose guy's or girl's seat";
 }
 $("tickets").addEventListener("click",e=>{const b=e.target.closest(".ticket");if(!b)return;seat=b.dataset.g;renderTickets()});
 $("toApply").onclick=()=>openApply();
