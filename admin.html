@@ -203,6 +203,19 @@ label{font-size:13px;font-weight:700;display:block;margin-bottom:5px}
 </main>
 </div>
 
+<div class="lightbox" id="sharePanel" hidden style="cursor:default">
+  <div class="panel stack" style="max-width:460px;width:100%;cursor:auto" role="dialog" aria-labelledby="shareH">
+    <div class="row" style="justify-content:space-between"><h2 id="shareH" style="font-size:30px">Share this dinner</h2><button class="btn sm ghost" type="button" id="shareClose">Close</button></div>
+    <p class="small muted" style="margin:0">Edit the message if you like, then copy it or send it straight to WhatsApp.</p>
+    <div class="field"><label for="shareText">Message</label><textarea id="shareText" rows="8"></textarea></div>
+    <div class="field"><label for="shareLink">Website link</label><input id="shareLink" type="text" readonly></div>
+    <div class="row">
+      <button class="btn primary" type="button" id="shareCopy">Copy message</button>
+      <a class="btn wa" id="shareWa" href="#" target="_blank" rel="noopener">Open WhatsApp</a>
+      <button class="btn ghost" type="button" id="shareLinkCopy">Copy link only</button>
+    </div>
+  </div>
+</div>
 <div class="lightbox" id="lightbox" hidden><img alt="Applicant selfie, enlarged"></div>
 <div class="toast" id="toast" hidden></div>
 
@@ -407,6 +420,20 @@ $("csv").onclick=()=>{
   const l=document.createElement("a");l.href=u;l.download=`${d.dinner_date}-${d.title.replace(/\W+/g,"-")}.csv`;l.click();setTimeout(()=>URL.revokeObjectURL(u),2000);
 };
 
+/* ── share ── */
+const siteUrl=()=>location.origin+location.pathname.replace(/admin\.html$/,"");
+function openShare(d){
+  const msg=`🕯️ Shabbat Ten · ${d.title}\n${fdate(d.dinner_date)}${d.neighborhood?" · "+d.neighborhood:""}\n\nOpen to meeting new people? Join us for a relaxed Shabbat dinner with a hand-picked mix of people you don't already know. ✨\n\nRequest a seat: ${siteUrl()}`;
+  $("shareText").value=msg;$("shareLink").value=siteUrl();updWa();$("sharePanel").hidden=false;
+}
+function updWa(){$("shareWa").href="https://wa.me/?text="+encodeURIComponent($("shareText").value)}
+$("shareText").addEventListener("input",updWa);
+$("shareClose").onclick=()=>$("sharePanel").hidden=true;
+$("sharePanel").addEventListener("click",e=>{if(e.target.id==="sharePanel")$("sharePanel").hidden=true});
+async function copyText(t,el){try{await navigator.clipboard.writeText(t);toast("Copied")}catch(err){el.select();document.execCommand&&document.execCommand("copy");toast("Copied")}}
+$("shareCopy").onclick=()=>copyText($("shareText").value,$("shareText"));
+$("shareLinkCopy").onclick=()=>copyText($("shareLink").value,$("shareLink"));
+
 /* ── dinners editor ── */
 let delRow=null;
 function drow(d){
@@ -416,6 +443,7 @@ function drow(d){
     <img src="${esc(d.image_url)}" alt="">
     <div class="info"><div class="row" style="gap:8px"><span class="eyebrow">${esc(fdate(d.dinner_date))}</span>${badge}</div><h3>${esc(d.title)}</h3><div class="small muted">${esc(d.neighborhood)} · ₪${d.price} · ${d.seats_m}+${d.seats_f} seats</div></div>
     <div class="row">
+      ${live?`<button class="btn sm wa" type="button" data-share="${d.id}">Share</button>`:""}
       <button class="btn sm" type="button" data-edit="${d.id}">Edit</button>
       <button class="btn sm ghost" type="button" data-view="${d.id}">Applicants</button>
       ${past?"":`<button class="btn sm ghost" type="button" data-arch="${d.id}">${d.archived?"Restore":"Archive"}</button>`}
@@ -430,6 +458,7 @@ function renderDinnerList(){
     (ar.length?`<h2 class="dhead">Archive <span class="small muted" style="font-family:var(--sans)">past and archived dinners</span></h2>`+ar.map(drow).join(""):"");
 }
 $("dlist").onclick=async e=>{
+  const sh=e.target.closest("[data-share]");if(sh){openShare(DINNERS.find(d=>d.id===sh.dataset.share));return}
   const ed=e.target.closest("[data-edit]"),vw=e.target.closest("[data-view]"),ac=e.target.closest("[data-arch]"),dl=e.target.closest("[data-del]");
   if(ed)openEditor(DINNERS.find(d=>d.id===ed.dataset.edit));
   if(vw){$("dinnerSel").value=vw.dataset.view;filter="all";loadApps();document.querySelector('[data-tab="apps"]').click()}
