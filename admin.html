@@ -97,6 +97,12 @@ label{font-size:13px;font-weight:700;display:block;margin-bottom:5px}
 .act-approve[aria-pressed="true"]{background:var(--ok);border-color:var(--ok);color:#0b3322}
 .act-waitlist[aria-pressed="true"]{background:var(--warn);border-color:var(--warn);color:#3a2a00}
 .act-deny[aria-pressed="true"]{background:var(--err);border-color:var(--err);color:#3a0d05}
+.notebox{display:flex;flex-direction:column;gap:6px}
+.notebox label{margin:0}
+.notebox textarea{min-height:60px}
+.pastnotes{background:rgba(255,210,122,.08);border:1px solid rgba(255,210,122,.35);border-radius:12px;padding:10px 12px;font-size:14px;display:flex;flex-direction:column;gap:8px}
+.pastnotes b{color:var(--warn);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+.undo{align-self:flex-start;color:var(--muted)}
 .paidrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line)}
 .switch{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;cursor:pointer}
 .switch input{width:20px;height:20px;accent-color:var(--ok)}
@@ -321,6 +327,9 @@ async function loadApps(){
   const {data,error}=await sb.from("applications").select("*").eq("dinner_id",id).order("created_at");
   if(error){$("apps").innerHTML=`<div class="empty" style="grid-column:1/-1">Couldn't load applicants. Tap Refresh.</div>`;return}
   APPS=data;
+  const {data:noted}=await sb.from("applications").select("id,email,phone,host_note,dinner_id,status,created_at").neq("host_note","");
+  const key=v=>String(v||"").toLowerCase().trim(), dig=v=>String(v||"").replace(/\D/g,"").slice(-9);
+  APPS.forEach(a=>{a._past=(noted||[]).filter(n=>n.id!==a.id&&((key(n.email)&&key(n.email)===key(a.email))||(dig(n.phone).length>=7&&dig(n.phone)===dig(a.phone)))).map(n=>{const d=DINNERS.find(x=>x.id===n.dinner_id);return {note:n.host_note,when:d?`${d.title} · ${fdate(d.dinner_date)}`:new Date(n.created_at).toLocaleDateString(),status:n.status}})});
   const paths=APPS.map(a=>a.selfie_path);
   if(paths.length){
     const {data:urls}=await sb.storage.from("selfies").createSignedUrls(paths,3600);
@@ -367,11 +376,18 @@ function appCard(a){
       </div>
     </div>
     ${a.bio?`<p class="bio">${esc(a.bio)}</p>`:""}
+    ${a._past&&a._past.length?`<div class="pastnotes"><b>Notes from past dinners</b>${a._past.map(p=>`<div><span class="small muted">${esc(p.when)} · ${esc(p.status==="pending"?"to review":p.status)}</span><br>${esc(p.note)}</div>`).join("")}</div>`:""}
+    <div class="notebox">
+      <label for="note-${a.id}">Your private note</label>
+      <textarea id="note-${a.id}" data-note rows="2" placeholder="e.g. Approved but couldn't come last minute">${esc(a.host_note||"")}</textarea>
+      <div class="row" style="justify-content:space-between"><span class="small muted" data-note-status>${a.host_note?"Saved":"Only hosts see this. It shows again if they apply for another dinner."}</span><button class="btn sm ghost" type="button" data-save-note>Save note</button></div>
+    </div>
     <div class="actions">
       <button class="btn sm act-approve" type="button" data-act="approved" aria-pressed="${a.status==="approved"}">${isArmed?"Side full · tap again":"Approve"}</button>
       <button class="btn sm act-waitlist" type="button" data-act="waitlist" aria-pressed="${a.status==="waitlist"}">Waitlist</button>
       <button class="btn sm act-deny" type="button" data-act="denied" aria-pressed="${a.status==="denied"}">Deny</button>
     </div>
+    ${a.status!=="pending"?`<button class="btn sm ghost undo" type="button" data-act="pending">↩ Undo · move back to “To review”</button>`:""}
     <div class="paidrow">
       ${a.status==="approved"?`<label class="switch"><input type="checkbox" data-paid ${a.paid?"checked":""}> Paid by Bit</label>`:`<span class="small muted">Applied ${new Date(a.created_at).toLocaleDateString()}</span>`}
       ${a.status!=="pending"?`<a class="btn sm wa" href="${waLink(a)}" target="_blank" rel="noopener">Send WhatsApp</a>`:""}
@@ -399,10 +415,10 @@ $("apps").addEventListener("click",async e=>{
     if(full&&armed!==a.id){armed=a.id;renderApps();return}
   }
   armed=null;b.disabled=true;
-  const {error}=await sb.from("applications").update({status:st,decided_at:new Date().toISOString(),paid:st==="approved"?a.paid:false}).eq("id",a.id);
+  const {error}=await sb.from("applications").update({status:st,decided_at:st==="pending"?null:new Date().toISOString(),paid:st==="approved"?a.paid:false}).eq("id",a.id);
   if(error){toast("Couldn't save. Try again.");b.disabled=false;return}
   a.status=st;if(st!=="approved")a.paid=false;renderApps();
-  toast({approved:"Approved",waitlist:"Moved to waitlist",denied:"Denied"}[st]+" · tap Send WhatsApp");
+  toast(st==="pending"?"Moved back to To review":{approved:"Approved",waitlist:"Moved to waitlist",denied:"Denied"}[st]+" · tap Send WhatsApp");
 });
 $("apps").addEventListener("change",async e=>{
   if(!e.target.matches("[data-paid]"))return;
@@ -411,10 +427,21 @@ $("apps").addEventListener("change",async e=>{
   if(error){e.target.checked=!paid;toast("Couldn't save. Try again.");return}
   a.paid=paid;renderApps();toast(paid?"Marked as paid":"Marked as unpaid");
 });
+async function saveNote(card){
+  const a=APPS.find(x=>x.id===card.dataset.id),ta=card.querySelector("[data-note]"),st=card.querySelector("[data-note-status]"),v=ta.value.trim();
+  if(v===(a.host_note||""))return;
+  st.textContent="Saving…";
+  const {error}=await sb.from("applications").update({host_note:v}).eq("id",a.id);
+  if(error){st.textContent="Couldn't save. Tap Save note again.";return}
+  a.host_note=v;st.textContent=v?"Saved":"Note cleared";
+}
+$("apps").addEventListener("click",e=>{const b=e.target.closest("[data-save-note]");if(b)saveNote(b.closest(".app"))});
+$("apps").addEventListener("focusout",e=>{if(e.target.matches("[data-note]"))saveNote(e.target.closest(".app"))});
+$("apps").addEventListener("input",e=>{if(e.target.matches("[data-note]")){const st=e.target.closest(".app").querySelector("[data-note-status]");st.textContent="Not saved yet"}});
 $("lightbox").onclick=()=>$("lightbox").hidden=true;
 $("csv").onclick=()=>{
   const d=dinner();if(!d||!APPS.length){toast("Nothing to export");return}
-  const cols=["full_name","seat","status","paid","phone","email","social","dob","country","relationship","observance","kashrut","bio","created_at"];
+  const cols=["full_name","seat","status","paid","phone","email","social","dob","country","relationship","observance","kashrut","bio","host_note","created_at"];
   const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
   const csv=[cols.join(","),...APPS.map(a=>cols.map(c=>q(c==="seat"?(a.seat==="m"?"male":"female"):c==="observance"?obsText(a):c==="kashrut"?(KOSHER[a.kashrut]||""):a[c])).join(","))].join("\n");
   const blob=new Blob(["﻿"+csv],{type:"text/csv"});const u=URL.createObjectURL(blob);
